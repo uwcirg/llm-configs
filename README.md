@@ -54,7 +54,7 @@ Optional overrides:
 
 - Ollama tuning → [`ollama.env.example`](ollama.env.example)
 - LiteLLM master/salt keys → [`litellm.env.example`](litellm.env.example)
-- Open WebUI secret → [`openwebui.env.example`](openwebui.env.example)
+- Open WebUI secret and optional OIDC/SSO → [`openwebui.env.example`](openwebui.env.example)
 - `ACME_EMAIL`, `LITELLM_OPENWEBUI_KEY`, Open WebUI passwords → comments in [`.env.example`](.env.example)
 
 App `DATABASE_URL`s are built in Compose from `POSTGRES_USER` / `POSTGRES_PASSWORD`, so they stay aligned with the Postgres service. Override `LITELLM_OPENWEBUI_KEY` in `.env` if you do not want the Compose default; `litellm-bootstrap` creates that exact key (alias `openwebui`) before Open WebUI starts.
@@ -122,6 +122,16 @@ curl "https://llm.${BASE_DOMAIN}/v1/chat/completions" \
 
 The Traefik dashboard is `https://traefik-dashboard.$BASE_DOMAIN` with Basic Auth `admin` / `admin`.
 
+### Optional Open WebUI SSO (external Keycloak)
+
+SSO is off unless you uncomment the OIDC vars in `openwebui.env`. Local password login stays available either way. Keycloak is not deployed in this stack; point `OPENID_PROVIDER_URL` at an existing realm discovery document.
+
+Register this redirect URI with the IdP:
+
+`https://chat.$BASE_DOMAIN/oauth/oidc/callback`
+
+To refuse SSO users who lack a required Keycloak role or group, enable role management and set allowlists (`ENABLE_OAUTH_ROLE_MANAGEMENT`, `OAUTH_ROLES_CLAIM`, `OAUTH_ALLOWED_ROLES`, `OAUTH_ADMIN_ROLES`). Keycloak must put those names in the configured claim (ID token and/or userinfo)—for example a groups mapper with claim `groups`, or realm roles under `realm_access.roles`. A claim that matches neither allowlist is refused; local password accounts are unaffected. See comments in [`openwebui.env.example`](openwebui.env.example).
+
 ## systemd timer
 
 The timer tracks `origin/main`. Merge this branch to `main` before enabling it, and keep a remote named `origin`. `.env` and the service `*.env` files are gitignored, so a reset does not delete them.
@@ -150,7 +160,7 @@ journalctl --unit llm-gitops.service
 
 ## Not in this iteration
 
-- No OIDC or Keycloak yet. Commented placeholders are on the Open WebUI service and in [`litellm/config.yaml`](litellm/config.yaml). The Postgres init script has a commented `keycloak` database.
+- No Keycloak in this stack. Open WebUI can use an external Keycloak via commented vars in [`openwebui.env.example`](openwebui.env.example). LiteLLM still has commented OIDC placeholders in [`litellm/config.yaml`](litellm/config.yaml). The Postgres init script has a commented `keycloak` database.
 - No vLLM. [`litellm/config.yaml`](litellm/config.yaml) has a commented `vllm/*` model block for a later service.
 - No usage guardrails beyond LiteLLM's default per-key accounting. `max_budget`, `rpm_limit`, and `tpm_limit` are left unset; tighten them on each virtual key in the LiteLLM admin UI.
 - No firewall rules for SSH or other host ports.

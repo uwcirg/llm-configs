@@ -116,13 +116,7 @@ services:
       # LITELLM_OPENWEBUI_KEY from the project .env / shell when set.
       OPENAI_API_KEY: ${LITELLM_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
       OPENAI_API_KEYS: ${LITELLM_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
-      # Future Keycloak / OIDC. Leave unset until that service exists.
-      # OAUTH_CLIENT_ID: ""
-      # OAUTH_CLIENT_SECRET: ""
-      # OPENID_PROVIDER_URL: https://auth.${BASE_DOMAIN}/realms/llm/.well-known/openid-configuration
-      # OPENID_REDIRECT_URI: https://chat.${BASE_DOMAIN}/oauth/oidc/callback
-      # ENABLE_OAUTH_SIGNUP: "true"
-      # OAUTH_PROVIDER_NAME: Keycloak
+      # Optional OIDC/SSO: set vars in openwebui.env (see openwebui.env.example).
     expose:
       - 8080
     labels:
