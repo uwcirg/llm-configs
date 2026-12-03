@@ -116,7 +116,16 @@ services:
       # LITELLM_OPENWEBUI_KEY from the project .env / shell when set.
       OPENAI_API_KEY: ${LITELLM_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
       OPENAI_API_KEYS: ${LITELLM_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
-      # Optional OIDC/SSO: set vars in openwebui.env (see openwebui.env.example).
+      # Optional OIDC/SSO defaults (no effect until client id/secret and
+      # OPENID_PROVIDER_URL are set in openwebui.env). See README.
+      ENABLE_OAUTH_SIGNUP: "true"
+      ENABLE_OAUTH_ROLE_MANAGEMENT: "true"
+      OAUTH_ROLES_CLAIM: realm_access.roles
+      OAUTH_ALLOWED_ROLES: chat-user
+      OAUTH_ADMIN_ROLES: chat-admin
+      OAUTH_PROVIDER_NAME: Keycloak
+      OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "true"
+      OPENID_REDIRECT_URI: https://chat.${BASE_DOMAIN}/oauth/oidc/callback
     expose:
       - 8080
     labels:

@@ -124,13 +124,23 @@ The Traefik dashboard is `https://traefik-dashboard.$BASE_DOMAIN` with Basic Aut
 
 ### Optional Open WebUI SSO (external Keycloak)
 
-SSO is off unless you uncomment the OIDC vars in `openwebui.env`. Local password login stays available either way. Keycloak is not deployed in this stack; point `OPENID_PROVIDER_URL` at an existing realm discovery document.
+SSO is off until you set client credentials and the discovery URL in `openwebui.env`. Local password login stays available either way. Keycloak is not deployed in this stack.
 
-Register this redirect URI with the IdP:
+Compose already sets SSO defaults on the Open WebUI service: `ENABLE_OAUTH_SIGNUP`, `ENABLE_OAUTH_ROLE_MANAGEMENT`, `OAUTH_ROLES_CLAIM=realm_access.roles`, `OAUTH_ALLOWED_ROLES=chat-user`, `OAUTH_ADMIN_ROLES=chat-admin`, `OAUTH_PROVIDER_NAME=Keycloak`, `OAUTH_MERGE_ACCOUNTS_BY_EMAIL`, and `OPENID_REDIRECT_URI` (`https://chat.$BASE_DOMAIN/oauth/oidc/callback`). Users whose claim matches neither allowlist are refused; local password accounts are unaffected. Uncomment and fill in [`openwebui.env.example`](openwebui.env.example):
 
-`https://chat.$BASE_DOMAIN/oauth/oidc/callback`
+- `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OPENID_PROVIDER_URL`
 
-To refuse SSO users who lack a required Keycloak role or group, enable role management and set allowlists (`ENABLE_OAUTH_ROLE_MANAGEMENT`, `OAUTH_ROLES_CLAIM`, `OAUTH_ALLOWED_ROLES`, `OAUTH_ADMIN_ROLES`). Keycloak must put those names in the configured claim (ID token and/or userinfo)—for example a groups mapper with claim `groups`, or realm roles under `realm_access.roles`. A claim that matches neither allowlist is refused; local password accounts are unaffected. See comments in [`openwebui.env.example`](openwebui.env.example).
+#### Keycloak client and roles
+
+1. Create a confidential OpenID Connect client (for example `llm-chat`).
+2. Set the valid redirect URI to `https://chat.$BASE_DOMAIN/oauth/oidc/callback` (same as Compose `OPENID_REDIRECT_URI`).
+3. Create realm roles that match the allowlists (for example `chat-user`, `chat-admin`) and assign them to users.
+4. Open WebUI reads roles from the **ID token** and **userinfo**, not the access token. Keycloak often puts realm roles only on the access token by default. Add a **User Realm Role** protocol mapper on the client (or its dedicated client scope) with:
+   - Token Claim Name: `realm_access.roles` (matches Compose `OAUTH_ROLES_CLAIM`)
+   - Multivalued: On
+   - Add to ID token: On
+   - Add to userinfo: On
+5. In the client **Client scopes → Evaluate** screen, pick a test user and confirm **Generated ID token** and **Generated user info** include `realm_access.roles` with the expected role names. Recreate the Open WebUI container after changing `openwebui.env`, then sign out and SSO again.
 
 ## systemd timer
 
