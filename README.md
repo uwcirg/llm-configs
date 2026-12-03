@@ -89,9 +89,22 @@ docker compose up --detach
 
 Postgres creates databases `litellm` and `openwebui` from [`postgres/init/01-databases.sql`](postgres/init/01-databases.sql) the first time the data volume is empty. A `keycloak` database is left commented for later. Init does not run again on an existing volume.
 
-No Ollama models are pulled for you. Model weights persist in the named volume `ollama-models`.
+No Ollama models are pulled for you. Model weights persist in the named volume `ollama-models`. See [Pulling a model](#pulling-a-model).
 
 Ollama tuning defaults live in [`ollama.env.example`](ollama.env.example) (`OLLAMA_MAX_LOADED_MODELS`, `OLLAMA_NUM_PARALLEL`, `OLLAMA_MAX_QUEUE`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_FLASH_ATTENTION`).
+
+## Pulling a model
+
+As the Open WebUI admin (`admin@localhost`):
+
+1. Click the icon for the current (admin) user
+2. Click **Settings** in the popup
+3. Click **Models** in the left menu (under the AI section)
+4. Open the **Actions** drop-down and choose **Manage**
+5. Enter a model tag from [Ollama's library](https://ollama.com/library) in the field pre-filled with *Enter model tag*
+6. Click the ⬇️ **Pull Model** button to the right of the field
+
+The download starts immediately. When it finishes, the model should appear alongside the others; if it does not, log out and log in again.
 
 ## Accounts
 
@@ -110,15 +123,6 @@ PoC credentials by service. Open WebUI signup is disabled.
 Open WebUI accounts are created only when its user table is empty. An existing `postgres-data` volume keeps the previous `admin@$BASE_DOMAIN` accounts until that volume is recreated.
 
 `litellm-bootstrap` creates the Open WebUI virtual key from `LITELLM_OPENWEBUI_KEY` after LiteLLM is healthy (models: `all-proxy-models`). Open WebUI waits for that job to finish.
-
-The Open WebUI admin pulls models in **Admin Settings → Models → Pull a model from Ollama.com**. That request goes straight to Ollama. Bare Ollama ids are hidden from the chat picker so inference does not skip the proxy. After a pull, chat (and `GET /v1/models`) shows the model as `ollama/<tag>`, for example `ollama/llama3.2:latest`. Those calls go to LiteLLM with `LITELLM_OPENWEBUI_KEY`.
-
-```bash
-curl "https://llm.${BASE_DOMAIN}/v1/chat/completions" \
-  --header "Authorization: Bearer ${YOUR_LITELLM_VIRTUAL_KEY}" \
-  --header "Content-Type: application/json" \
-  --data '{"model":"ollama/llama3.2","messages":[{"role":"user","content":"Hello"}]}'
-```
 
 The Traefik dashboard is `https://traefik-dashboard.$BASE_DOMAIN` with Basic Auth `admin` / `admin`.
 
