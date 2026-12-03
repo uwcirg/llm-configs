@@ -106,6 +106,21 @@ As the Open WebUI admin (`admin@localhost`):
 
 The download starts immediately. When it finishes, the model should appear alongside the others; if it does not, log out and log in again.
 
+## Tool-calling mode for a model
+
+Open WebUI's **Function Calling** setting controls how it asks a model to use tools. The right mode depends on the model's capabilities and can affect features that rely on Open WebUI-provided context, such as interpreting an uploaded PDF.
+
+- **Default / Native:** Open WebUI sends tool definitions using the provider's structured tool-calling interface. This requires support from the model and its backend. If the model does not support tools, the request can fail before the model responds.
+- **Legacy:** Open WebUI uses its legacy, prompt-based function-calling path instead of relying on native structured tool calls. This can work around incompatibility with models that do not advertise native tool support, but it does not add tool-calling capability to the model.
+
+For example, `medgemma1.5:latest` lists `completion` and `vision`, but not `tools`, in `ollama show`. With the default/native mode, a request that includes tool definitions can fail with an Ollama error saying the model does not support tools. In this stack, switching the Function Calling setting to **Legacy** made PDF interpretation work.
+
+To change the default for a model, sign in to Open WebUI as an admin and go to **Admin Panel → Settings → Models**. Open the model (for example, `ollama/medgemma1.5:latest`), then set **Advanced Params → Function Calling → Legacy** and save. This makes Legacy the model-level default, so users can leave the chat's Function Calling control set to **Default**.
+
+To change only one conversation, open that chat's **Controls → Advanced Params → Function Calling** and select **Legacy**. A chat-level setting is useful for testing or for a one-off compatibility workaround; the model-level setting is useful when all chats using that model need the same mode.
+
+Use Legacy when native tool calls are unsupported or fail in your model/backend path, and verify the feature you need afterward. Changing the mode is a compatibility setting—not a way to install tools or make the model natively tool-capable.
+
 ## Accounts
 
 PoC credentials by service. Open WebUI signup is disabled.
