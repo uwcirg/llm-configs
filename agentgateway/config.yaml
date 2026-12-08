@@ -19,13 +19,14 @@ gateways:
 ui:
   gateways: default
   policies:
-    # PoC only — replace before production. User admin / password admin.
-    # Inline htpasswd: escape each $ as $$ so env expansion leaves the hash intact.
+    # PoC only — replace before production. Credentials come from
+    # AGENTGATEWAY_UI_USER / AGENTGATEWAY_UI_PASSWORD; agentgateway-init writes
+    # /data/htpasswd on each start. Agentgateway watches the file for reloads.
     basicAuth:
       mode: strict
       realm: agentgateway
-      htpasswd: |
-        admin:$$apr1$$6N94H7Ea$$kLmIfSb6WiiibLf1Igd.J1
+      htpasswd:
+        file: /data/htpasswd
 
 llm:
   gateways: default
