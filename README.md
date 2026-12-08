@@ -29,7 +29,7 @@ This checkout favors a working default over hardening:
 
 - Postgres superuser is `postgres` with a hard-to-guess default password set in Compose (`p9Kx2mQ7vL4nR8wT`). Still plaintext in git.
 - Traefik dashboard Basic Auth is `admin` / `admin`.
-- Agentgateway UI Basic Auth is `admin` / `admin` (htpasswd in [`agentgateway/config.yaml`](agentgateway/config.yaml)).
+- Agentgateway UI Basic Auth defaults to `admin` / `admin` (`AGENTGATEWAY_UI_USER` / `AGENTGATEWAY_UI_PASSWORD` in `.env`; hashed into `/data/htpasswd` by `agentgateway-init`).
 - Open WebUI chat uses a dedicated agentgateway virtual key (`AGENTGATEWAY_OPENWEBUI_KEY`). Compose defaults it and injects it into both agentgateway and Open WebUI. Direct API callers create their own keys in the agentgateway UI.
 - Open WebUI passwords default to `admin`, `researcher`, and `user` (`WEBUI_ADMIN_PASSWORD`, `RESEARCHER_PASSWORD`, `USER_PASSWORD` in `.env`).
 - Extra virtual keys created in the agentgateway UI live in the `agentgateway-data` SQLite volume (hybrid storage), not in git.
@@ -58,7 +58,7 @@ Optional overrides:
 - Ollama tuning → [`ollama.env.example`](ollama.env.example)
 - Agentgateway notes → [`agentgateway.env.example`](agentgateway.env.example)
 - Open WebUI secret and optional OIDC/SSO → [`openwebui.env.example`](openwebui.env.example)
-- `ACME_EMAIL`, `AGENTGATEWAY_OPENWEBUI_KEY`, Open WebUI passwords → comments in [`.env.example`](.env.example)
+- `ACME_EMAIL`, `AGENTGATEWAY_OPENWEBUI_KEY`, `AGENTGATEWAY_UI_USER` / `AGENTGATEWAY_UI_PASSWORD`, Open WebUI passwords → comments in [`.env.example`](.env.example)
 
 Open WebUI’s `DATABASE_URL` is built in Compose from `POSTGRES_USER` / `POSTGRES_PASSWORD`, so it stays aligned with the Postgres service. Override `AGENTGATEWAY_OPENWEBUI_KEY` in `.env` if you do not want the Compose default; the same value is declared in agentgateway’s `apiKey` policy and passed to Open WebUI as `OPENAI_API_KEY`.
 
@@ -105,7 +105,7 @@ PoC credentials by service. Open WebUI signup is disabled.
 | Open WebUI | `https://chat.$BASE_DOMAIN` | `admin@localhost` | `WEBUI_ADMIN_PASSWORD` (default `admin`) | Chat UI admin (users, model pull) |
 | Open WebUI | same | `researcher@localhost` | `RESEARCHER_PASSWORD` (default `researcher`) | Chat UI standard user |
 | Open WebUI | same | `user@localhost` | `USER_PASSWORD` (default `user`) | Second chat UI user |
-| agentgateway UI | `https://llm.$BASE_DOMAIN/ui` | `admin` | `admin` (htpasswd in config) | Management UI (create keys, analytics) |
+| agentgateway UI | `https://llm.$BASE_DOMAIN/ui` | `AGENTGATEWAY_UI_USER` (default `admin`) | `AGENTGATEWAY_UI_PASSWORD` (default `admin`) | Management UI (create keys, analytics) |
 | agentgateway | Open WebUI → gateway | Bearer `AGENTGATEWAY_OPENWEBUI_KEY` | — | Virtual key for Open WebUI chat |
 | agentgateway | `https://llm.$BASE_DOMAIN` API | Bearer (your virtual key) | — | Direct OpenAI-compatible REST; create keys in the UI |
 | Ollama | internal Docker network only | — | — | No public login. Model pull goes through Open WebUI admin; inference goes through agentgateway |
@@ -167,7 +167,7 @@ journalctl --unit llm-gitops.service
 - **Postgres.** Change `POSTGRES_PASSWORD` in Compose (or set it in the project `.env`). App `DATABASE_URL`s pick up the new value automatically. The init SQL does not contain the password. Changing the variable does not alter a database that already exists. On a live volume, `ALTER USER postgres WITH PASSWORD '…'` inside the container, then recreate the app containers. To start over, remove the `postgres-data` volume (that deletes chat history).
 - **Open WebUI.** Change passwords in the admin UI for existing users. `WEBUI_ADMIN_PASSWORD` / `RESEARCHER_PASSWORD` / `USER_PASSWORD` in `.env` apply only on first boot (empty user table / bootstrap create). Rotate `WEBUI_SECRET_KEY` in `openwebui.env`; existing sessions stop working.
 - **agentgateway Open WebUI key.** Set a new `AGENTGATEWAY_OPENWEBUI_KEY` in `.env` and recreate the `agentgateway` and `openwebui` containers so both pick up the value.
-- **agentgateway UI Basic Auth.** Generate a new apr1 hash (`openssl passwd --apr1`), put it in the `ui.policies.basicAuth.htpasswd` line in [`agentgateway/config.yaml`](agentgateway/config.yaml), and escape each `$` as `$$`. Recreate the agentgateway container.
+- **agentgateway UI Basic Auth.** Set `AGENTGATEWAY_UI_USER` / `AGENTGATEWAY_UI_PASSWORD` in `.env`, then recreate `agentgateway-init` and `agentgateway` so init rewrites `/data/htpasswd`. Agentgateway watches that file and reloads Basic Auth without needing a config.yaml edit.
 - **Extra API keys.** Create, revoke, or rotate them in `https://llm.$BASE_DOMAIN/ui` (stored in the SQLite volume under hybrid storage).
 - **Traefik dashboard.** Generate a new apr1 hash (`openssl passwd --apr1`) and replace the `dashboard-auth` label. In the Compose file write each `$` as `$$`.
 

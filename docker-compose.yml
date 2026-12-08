@@ -45,15 +45,24 @@ services:
       - llm_net
 
   # Named volumes start root-owned; agentgateway runs as uid 65532 (Chainguard).
+  # Writes /data/htpasswd from AGENTGATEWAY_UI_USER / AGENTGATEWAY_UI_PASSWORD.
   agentgateway-init:
-    image: busybox:${AGENTGATEWAY_INIT_DOCKER_IMAGE_TAG:-1.37}
+    image: alpine:${AGENTGATEWAY_INIT_DOCKER_IMAGE_TAG:-3.21}
     restart: "no"
+    environment:
+      AGENTGATEWAY_UI_USER: ${AGENTGATEWAY_UI_USER:-admin}
+      AGENTGATEWAY_UI_PASSWORD: ${AGENTGATEWAY_UI_PASSWORD:-admin}
     command:
-      [
-        "sh",
-        "-c",
-        "mkdir -p /data /catalog && chown -R 65532:65532 /data && chmod 1777 /catalog",
-      ]
+      - sh
+      - -c
+      - |
+        set -eu
+        apk add --no-cache openssl >/dev/null
+        mkdir -p /data /catalog
+        hash=$$(openssl passwd -apr1 "$$AGENTGATEWAY_UI_PASSWORD")
+        printf '%s:%s\n' "$$AGENTGATEWAY_UI_USER" "$$hash" >/data/htpasswd
+        chown -R 65532:65532 /data
+        chmod 1777 /catalog
     volumes:
       - agentgateway-data:/data
       - agentgateway-catalog:/catalog
