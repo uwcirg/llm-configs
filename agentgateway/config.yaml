@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+#
+# Standalone agentgateway config for this Compose stack.
+# Open WebUI and direct API clients call the OpenAI-compatible LLM API on the
+# default gateway. The admin UI is on the same gateway under /ui (basic auth).
+
+config:
+  storage:
+    mode: hybrid
+  database:
+    url: sqlite:///data/data.db
+  modelCatalog:
+    - file: /catalog/ollama-catalog.json
+
+gateways:
+  default:
+    port: 4000
+
+ui:
+  gateways: default
+  policies:
+    # PoC only — replace before production. User admin / password admin.
+    # Inline htpasswd: escape each $ as $$ so env expansion leaves the hash intact.
+    basicAuth:
+      mode: strict
+      realm: agentgateway
+      htpasswd: |
+        admin:$$apr1$$6N94H7Ea$$kLmIfSb6WiiibLf1Igd.J1
+
+llm:
+  gateways: default
+  policies:
+    apiKey:
+      mode: strict
+      keys:
+        # Dedicated key for the Open WebUI service. Value from Compose env
+        # AGENTGATEWAY_OPENWEBUI_KEY (project .env). Extra keys for direct API
+        # callers are created in the UI and stored in the SQLite volume.
+        - key: $AGENTGATEWAY_OPENWEBUI_KEY
+          metadata:
+            user: openwebui
+  models:
+    - name: "ollama/*"
+      provider: ollama
+      params:
+        baseUrl: http://ollama:11434/v1
+      transformation:
+        model: llmRequest.model.stripPrefix("ollama/")
+
+    # Future vLLM backend. Not deployed. Uncomment and add the service.
+    # - name: "vllm/*"
+    #   provider: openAI
+    #   params:
+    #     baseUrl: http://vllm:8000/v1
+    #   transformation:
+    #     model: llmRequest.model.stripPrefix("vllm/")

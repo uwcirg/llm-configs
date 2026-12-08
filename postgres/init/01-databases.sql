@@ -3,5 +3,4 @@
 -- A keycloak database can be added here in a later iteration:
 -- CREATE DATABASE keycloak;
 
-CREATE DATABASE litellm;
 CREATE DATABASE openwebui;
