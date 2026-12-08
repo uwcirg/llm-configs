@@ -54,7 +54,7 @@ Optional overrides:
 
 - Ollama tuning → [`ollama.env.example`](ollama.env.example)
 - LiteLLM master/salt keys → [`litellm.env.example`](litellm.env.example)
-- Open WebUI secret → [`openwebui.env.example`](openwebui.env.example)
+- Open WebUI secret and optional OIDC/SSO → [`openwebui.env.example`](openwebui.env.example)
 - `ACME_EMAIL`, `LITELLM_OPENWEBUI_KEY`, Open WebUI passwords → comments in [`.env.example`](.env.example)
 
 App `DATABASE_URL`s are built in Compose from `POSTGRES_USER` / `POSTGRES_PASSWORD`, so they stay aligned with the Postgres service. Override `LITELLM_OPENWEBUI_KEY` in `.env` if you do not want the Compose default; `litellm-bootstrap` creates that exact key (alias `openwebui`) before Open WebUI starts.
@@ -141,6 +141,26 @@ Open WebUI accounts are created only when its user table is empty. An existing `
 
 The Traefik dashboard is `https://traefik-dashboard.$BASE_DOMAIN` with Basic Auth `admin` / `admin`.
 
+### Optional Open WebUI SSO (external Keycloak)
+
+SSO is off until you set client credentials and the discovery URL in `openwebui.env`. Local password login stays available either way. Keycloak is not deployed in this stack.
+
+Compose already sets SSO defaults on the Open WebUI service: `ENABLE_OAUTH_SIGNUP`, `ENABLE_OAUTH_ROLE_MANAGEMENT`, `OAUTH_ROLES_CLAIM=realm_access.roles`, `OAUTH_ALLOWED_ROLES=chat-user`, `OAUTH_ADMIN_ROLES=chat-admin`, `OAUTH_PROVIDER_NAME=Keycloak`, `OAUTH_MERGE_ACCOUNTS_BY_EMAIL`, and `OPENID_REDIRECT_URI` (`https://chat.$BASE_DOMAIN/oauth/oidc/callback`). Users whose claim matches neither allowlist are refused; local password accounts are unaffected. Uncomment and fill in [`openwebui.env.example`](openwebui.env.example):
+
+- `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OPENID_PROVIDER_URL`
+
+#### Keycloak client and roles
+
+1. Create a confidential OpenID Connect client (for example `llm-chat`).
+2. Set the valid redirect URI to `https://chat.$BASE_DOMAIN/oauth/oidc/callback` (same as Compose `OPENID_REDIRECT_URI`).
+3. Create realm roles that match the allowlists (for example `chat-user`, `chat-admin`) and assign them to users.
+4. Open WebUI reads roles from the **ID token** and **userinfo**, not the access token. Keycloak often puts realm roles only on the access token by default. Add a **User Realm Role** protocol mapper on the client (or its dedicated client scope) with:
+   - Token Claim Name: `realm_access.roles` (matches Compose `OAUTH_ROLES_CLAIM`)
+   - Multivalued: On
+   - Add to ID token: On
+   - Add to userinfo: On
+5. In the client **Client scopes → Evaluate** screen, pick a test user and confirm **Generated ID token** and **Generated user info** include `realm_access.roles` with the expected role names. Recreate the Open WebUI container after changing `openwebui.env`, then sign out and SSO again.
+
 ## systemd timer
 
 The timer tracks `origin/main`. Merge this branch to `main` before enabling it, and keep a remote named `origin`. `.env` and the service `*.env` files are gitignored, so a reset does not delete them.
@@ -169,7 +189,7 @@ journalctl --unit llm-gitops.service
 
 ## Not in this iteration
 
-- No OIDC or Keycloak yet. Commented placeholders are on the Open WebUI service and in [`litellm/config.yaml`](litellm/config.yaml). The Postgres init script has a commented `keycloak` database.
+- No Keycloak in this stack. Open WebUI can use an external Keycloak via commented vars in [`openwebui.env.example`](openwebui.env.example). LiteLLM still has commented OIDC placeholders in [`litellm/config.yaml`](litellm/config.yaml). The Postgres init script has a commented `keycloak` database.
 - No vLLM. [`litellm/config.yaml`](litellm/config.yaml) has a commented `vllm/*` model block for a later service.
 - No usage guardrails beyond LiteLLM's default per-key accounting. `max_budget`, `rpm_limit`, and `tpm_limit` are left unset; tighten them on each virtual key in the LiteLLM admin UI.
 - No firewall rules for SSH or other host ports.
