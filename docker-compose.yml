@@ -44,49 +44,33 @@ services:
     networks:
       - llm_net
 
-  litellm:
-    image: ghcr.io/berriai/litellm-database:${LITELLM_DOCKER_IMAGE_TAG:-v1.106.5}
+  bifrost:
+    image: maximhq/bifrost:${BIFROST_DOCKER_IMAGE_TAG:-v2.4.0}
     restart: unless-stopped
-    command: ["--config", "/app/config.yaml"]
     env_file:
-      - ./litellm.env
+      - ./bifrost.env
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-p9Kx2mQ7vL4nR8wT}@postgres:5432/litellm
-      PROXY_BASE_URL: https://llm.${BASE_DOMAIN}
+      BIFROST_OPENWEBUI_KEY: ${BIFROST_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
     expose:
-      - 4000
+      - 8080
     volumes:
-      - ./litellm/config.yaml:/app/config.yaml:ro
+      - bifrost-data:/app/data
+      - ./bifrost/config.json:/app/data/config.json:ro
     labels:
       - traefik.enable=true
       - traefik.http.routers.llm.rule=Host(`llm.${BASE_DOMAIN}`)
       - traefik.http.routers.llm.entrypoints=websecure
       - traefik.http.routers.llm.tls.certresolver=letsencrypt
+      - traefik.http.services.llm.loadbalancer.server.port=8080
     depends_on:
-      postgres:
+      ollama:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/readiness')"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
       interval: 10s
       timeout: 5s
       retries: 18
-      start_period: 40s
-    networks:
-      - llm_net
-
-  litellm-bootstrap:
-    image: curlimages/curl:${LITELLM_BOOTSTRAP_DOCKER_IMAGE_TAG:-8.11.1}
-    restart: "no"
-    entrypoint: ["/bin/sh", "/bootstrap.sh"]
-    env_file:
-      - ./litellm.env
-    environment:
-      LITELLM_OPENWEBUI_KEY: ${LITELLM_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
-    volumes:
-      - ./litellm/bootstrap-openwebui-key.sh:/bootstrap.sh:ro
-    depends_on:
-      litellm:
-        condition: service_healthy
+      start_period: 60s
     networks:
       - llm_net
 
@@ -107,15 +91,15 @@ services:
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_BASE_URLS: http://ollama:11434
       # Hide bare Ollama ids from the chat selector. Admin → Settings → Models
-      # still pulls through this connection. Chat uses the LiteLLM models.
+      # still pulls through this connection. Chat uses the Bifrost models.
       OLLAMA_API_CONFIGS: '{"0":{"enable":true,"model_ids":["__pull_only__"]}}'
       ENABLE_OPENAI_API: "true"
-      OPENAI_API_BASE_URL: http://litellm:4000/v1
-      OPENAI_API_BASE_URLS: http://litellm:4000/v1
-      # Dedicated LiteLLM virtual key for this Open WebUI instance. Uses
-      # LITELLM_OPENWEBUI_KEY from the project .env / shell when set.
-      OPENAI_API_KEY: ${LITELLM_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
-      OPENAI_API_KEYS: ${LITELLM_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
+      OPENAI_API_BASE_URL: http://bifrost:8080/v1
+      OPENAI_API_BASE_URLS: http://bifrost:8080/v1
+      # Dedicated Bifrost virtual key for this Open WebUI instance. Uses
+      # BIFROST_OPENWEBUI_KEY from the project .env / shell when set.
+      OPENAI_API_KEY: ${BIFROST_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
+      OPENAI_API_KEYS: ${BIFROST_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
       # Optional OIDC/SSO defaults (no effect until client id/secret and
       # OPENID_PROVIDER_URL are set in openwebui.env). See README.
       ENABLE_OAUTH_SIGNUP: "true"
@@ -138,10 +122,8 @@ services:
         condition: service_healthy
       ollama:
         condition: service_healthy
-      litellm:
+      bifrost:
         condition: service_healthy
-      litellm-bootstrap:
-        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
       interval: 10s
@@ -200,6 +182,7 @@ services:
 volumes:
   postgres-data:
   ollama-models:
+  bifrost-data:
   traefik-acme:
 
 networks:

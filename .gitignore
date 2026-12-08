@@ -1,6 +1,6 @@
 .env
 ollama.env
-litellm.env
+bifrost.env
 openwebui.env
 
 # The global excludes file ignores *.sql. Keep the Postgres init script tracked.
