@@ -8,17 +8,20 @@ A systemd timer on the host runs `git fetch` and `git reset --hard origin/main`,
 flowchart LR
   Internet --> Traefik
   Traefik --> OpenWebUI[Open WebUI]
-  Traefik --> LiteLLM
-  OpenWebUI --> LiteLLM
+  Traefik --> Agentgateway
+  OpenWebUI --> Agentgateway
   OpenWebUI --> Ollama
-  LiteLLM --> Ollama
+  Agentgateway --> Ollama
+  CatalogSync[catalog-sync] --> Ollama
+  CatalogSync --> CatalogFile[ollama-catalog.json]
+  CatalogFile --> Agentgateway
   OpenWebUI --> Postgres
-  LiteLLM --> Postgres
+  Agentgateway --> Sqlite[(SQLite)]
 ```
 
 Ollama and Postgres publish no host ports. Only Traefik listens on 80 and 443.
 
-LiteLLM trusts Traefik’s `X-Forwarded-*` headers from any peer (PoC) so spend logs show the client IP from `X-Forwarded-For` instead of the Traefik container address. `PROXY_BASE_URL` is set to `https://llm.$BASE_DOMAIN`.
+Agentgateway serves the OpenAI-compatible API and its admin UI on `https://llm.$BASE_DOMAIN` (UI under `/ui`). A small catalog-sync job polls Ollama’s `/api/tags` and writes a model-catalog overlay so `/v1/models` lists pulled models as `ollama/<tag>`.
 
 ## PoC only — replace before production
 
@@ -26,10 +29,10 @@ This checkout favors a working default over hardening:
 
 - Postgres superuser is `postgres` with a hard-to-guess default password set in Compose (`p9Kx2mQ7vL4nR8wT`). Still plaintext in git.
 - Traefik dashboard Basic Auth is `admin` / `admin`.
-- LiteLLM UI user is `admin`. The password is `LITELLM_MASTER_KEY` from `litellm.env`.
-- Open WebUI chat uses a dedicated LiteLLM virtual key (`LITELLM_OPENWEBUI_KEY`). Compose defaults it and `litellm-bootstrap` creates it in LiteLLM on first boot. Direct API callers still create their own keys in the LiteLLM admin UI.
+- Agentgateway UI Basic Auth is `admin` / `admin` (htpasswd in [`agentgateway/config.yaml`](agentgateway/config.yaml)).
+- Open WebUI chat uses a dedicated agentgateway virtual key (`AGENTGATEWAY_OPENWEBUI_KEY`). Compose defaults it and injects it into both agentgateway and Open WebUI. Direct API callers create their own keys in the agentgateway UI.
 - Open WebUI passwords default to `admin`, `researcher`, and `user` (`WEBUI_ADMIN_PASSWORD`, `RESEARCHER_PASSWORD`, `USER_PASSWORD` in `.env`).
-- Do not change `LITELLM_SALT_KEY` after the database exists; stored secrets cannot be decrypted with a new salt.
+- Extra virtual keys created in the agentgateway UI live in the `agentgateway-data` SQLite volume (hybrid storage), not in git.
 - Nothing here restricts SSH or other host ports.
 
 ## What you must set
@@ -40,7 +43,7 @@ Host-level values live in the project `.env` (Compose interpolation for DNS and 
 cd /opt/llm-configs
 cp .env.example .env
 cp ollama.env.example ollama.env
-cp litellm.env.example litellm.env
+cp agentgateway.env.example agentgateway.env
 cp openwebui.env.example openwebui.env
 # edit .env: set BASE_DOMAIN and NVIDIA_VISIBLE_DEVICES
 ```
@@ -53,18 +56,18 @@ cp openwebui.env.example openwebui.env
 Optional overrides:
 
 - Ollama tuning → [`ollama.env.example`](ollama.env.example)
-- LiteLLM master/salt keys → [`litellm.env.example`](litellm.env.example)
+- Agentgateway notes → [`agentgateway.env.example`](agentgateway.env.example)
 - Open WebUI secret and optional OIDC/SSO → [`openwebui.env.example`](openwebui.env.example)
-- `ACME_EMAIL`, `LITELLM_OPENWEBUI_KEY`, Open WebUI passwords → comments in [`.env.example`](.env.example)
+- `ACME_EMAIL`, `AGENTGATEWAY_OPENWEBUI_KEY`, Open WebUI passwords → comments in [`.env.example`](.env.example)
 
-App `DATABASE_URL`s are built in Compose from `POSTGRES_USER` / `POSTGRES_PASSWORD`, so they stay aligned with the Postgres service. Override `LITELLM_OPENWEBUI_KEY` in `.env` if you do not want the Compose default; `litellm-bootstrap` creates that exact key (alias `openwebui`) before Open WebUI starts.
+Open WebUI’s `DATABASE_URL` is built in Compose from `POSTGRES_USER` / `POSTGRES_PASSWORD`, so it stays aligned with the Postgres service. Override `AGENTGATEWAY_OPENWEBUI_KEY` in `.env` if you do not want the Compose default; the same value is declared in agentgateway’s `apiKey` policy and passed to Open WebUI as `OPENAI_API_KEY`.
 
 ### DNS
 
 Create an A, AAAA, or CNAME for each name, aimed at this host:
 
 - `chat.$BASE_DOMAIN` — Open WebUI
-- `llm.$BASE_DOMAIN` — LiteLLM
+- `llm.$BASE_DOMAIN` — agentgateway (API + UI)
 - `traefik-dashboard.$BASE_DOMAIN` — Traefik dashboard
 
 Ports 80 and 443 must be reachable from the Internet. Let's Encrypt uses the HTTP-01 challenge. Traefik redirects other HTTP requests to HTTPS. The account email defaults to `cirg-adm@uw.edu`.
@@ -87,9 +90,9 @@ Clone this repo to `/opt/llm-configs` (the systemd unit uses that path). Copy th
 docker compose up --detach
 ```
 
-Postgres creates databases `litellm` and `openwebui` from [`postgres/init/01-databases.sql`](postgres/init/01-databases.sql) the first time the data volume is empty. A `keycloak` database is left commented for later. Init does not run again on an existing volume.
+Postgres creates database `openwebui` from [`postgres/init/01-databases.sql`](postgres/init/01-databases.sql) the first time the data volume is empty. A `keycloak` database is left commented for later. Init does not run again on an existing volume.
 
-No Ollama models are pulled for you. Model weights persist in the named volume `ollama-models`.
+No Ollama models are pulled for you. Model weights persist in the named volume `ollama-models`. Agentgateway analytics, logs, and UI-created virtual keys persist in `agentgateway-data` (SQLite). The catalog-sync job writes into `agentgateway-catalog`.
 
 Ollama tuning defaults live in [`ollama.env.example`](ollama.env.example) (`OLLAMA_MAX_LOADED_MODELS`, `OLLAMA_NUM_PARALLEL`, `OLLAMA_MAX_QUEUE`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_FLASH_ATTENTION`).
 
@@ -102,20 +105,18 @@ PoC credentials by service. Open WebUI signup is disabled.
 | Open WebUI | `https://chat.$BASE_DOMAIN` | `admin@localhost` | `WEBUI_ADMIN_PASSWORD` (default `admin`) | Chat UI admin (users, model pull) |
 | Open WebUI | same | `researcher@localhost` | `RESEARCHER_PASSWORD` (default `researcher`) | Chat UI standard user |
 | Open WebUI | same | `user@localhost` | `USER_PASSWORD` (default `user`) | Second chat UI user |
-| LiteLLM | `https://llm.$BASE_DOMAIN/ui` | `admin` | `LITELLM_MASTER_KEY` | Management UI (create keys, spend) |
-| LiteLLM | Open WebUI → LiteLLM | Bearer `LITELLM_OPENWEBUI_KEY` | — | Virtual key for Open WebUI chat; created by `litellm-bootstrap` |
-| LiteLLM | `https://llm.$BASE_DOMAIN` API | Bearer (your virtual key) | — | Direct OpenAI-compatible REST; create keys in the LiteLLM UI |
-| Ollama | internal Docker network only | — | — | No public login. Model pull goes through Open WebUI admin; inference goes through LiteLLM |
+| agentgateway UI | `https://llm.$BASE_DOMAIN/ui` | `admin` | `admin` (htpasswd in config) | Management UI (create keys, analytics) |
+| agentgateway | Open WebUI → gateway | Bearer `AGENTGATEWAY_OPENWEBUI_KEY` | — | Virtual key for Open WebUI chat |
+| agentgateway | `https://llm.$BASE_DOMAIN` API | Bearer (your virtual key) | — | Direct OpenAI-compatible REST; create keys in the UI |
+| Ollama | internal Docker network only | — | — | No public login. Model pull goes through Open WebUI admin; inference goes through agentgateway |
 
 Open WebUI accounts are created only when its user table is empty. An existing `postgres-data` volume keeps the previous `admin@$BASE_DOMAIN` accounts until that volume is recreated.
 
-`litellm-bootstrap` creates the Open WebUI virtual key from `LITELLM_OPENWEBUI_KEY` after LiteLLM is healthy (models: `all-proxy-models`). Open WebUI waits for that job to finish.
-
-The Open WebUI admin pulls models in **Admin Settings → Models → Pull a model from Ollama.com**. That request goes straight to Ollama. Bare Ollama ids are hidden from the chat picker so inference does not skip the proxy. After a pull, chat (and `GET /v1/models`) shows the model as `ollama/<tag>`, for example `ollama/llama3.2:latest`. Those calls go to LiteLLM with `LITELLM_OPENWEBUI_KEY`.
+The Open WebUI admin pulls models in **Admin Settings → Models → Pull a model from Ollama.com**. That request goes straight to Ollama. Bare Ollama ids are hidden from the chat picker so inference does not skip the proxy. Within about `AGENTGATEWAY_CATALOG_SYNC_INTERVAL_SEC` (default 30s), catalog-sync updates the overlay and chat (and `GET /v1/models`) shows the model as `ollama/<tag>`, for example `ollama/llama3.2:latest`. Those calls go to agentgateway with `AGENTGATEWAY_OPENWEBUI_KEY`.
 
 ```bash
 curl "https://llm.${BASE_DOMAIN}/v1/chat/completions" \
-  --header "Authorization: Bearer ${YOUR_LITELLM_VIRTUAL_KEY}" \
+  --header "Authorization: Bearer ${YOUR_AGENTGATEWAY_VIRTUAL_KEY}" \
   --header "Content-Type: application/json" \
   --data '{"model":"ollama/llama3.2","messages":[{"role":"user","content":"Hello"}]}'
 ```
@@ -163,14 +164,17 @@ journalctl --unit llm-gitops.service
 
 ## Rotating the PoC passwords
 
-- **Postgres.** Change `POSTGRES_PASSWORD` in Compose (or set it in the project `.env`). App `DATABASE_URL`s pick up the new value automatically. The init SQL does not contain the password. Changing the variable does not alter a database that already exists. On a live volume, `ALTER USER postgres WITH PASSWORD '…'` inside the container, then recreate the app containers. To start over, remove the `postgres-data` volume (that deletes chat history and LiteLLM keys).
+- **Postgres.** Change `POSTGRES_PASSWORD` in Compose (or set it in the project `.env`). App `DATABASE_URL`s pick up the new value automatically. The init SQL does not contain the password. Changing the variable does not alter a database that already exists. On a live volume, `ALTER USER postgres WITH PASSWORD '…'` inside the container, then recreate the app containers. To start over, remove the `postgres-data` volume (that deletes chat history).
 - **Open WebUI.** Change passwords in the admin UI for existing users. `WEBUI_ADMIN_PASSWORD` / `RESEARCHER_PASSWORD` / `USER_PASSWORD` in `.env` apply only on first boot (empty user table / bootstrap create). Rotate `WEBUI_SECRET_KEY` in `openwebui.env`; existing sessions stop working.
-- **LiteLLM master key.** Change `LITELLM_MASTER_KEY` in `litellm.env` and recreate the LiteLLM container. Leave `LITELLM_SALT_KEY` alone once the database exists. Rotate Open WebUI’s key by setting a new `LITELLM_OPENWEBUI_KEY` in `.env`, deleting the old `openwebui` key in the LiteLLM UI if needed, then recreating `litellm-bootstrap` and Open WebUI.
+- **agentgateway Open WebUI key.** Set a new `AGENTGATEWAY_OPENWEBUI_KEY` in `.env` and recreate the `agentgateway` and `openwebui` containers so both pick up the value.
+- **agentgateway UI Basic Auth.** Generate a new apr1 hash (`openssl passwd --apr1`), put it in the `ui.policies.basicAuth.htpasswd` line in [`agentgateway/config.yaml`](agentgateway/config.yaml), and escape each `$` as `$$`. Recreate the agentgateway container.
+- **Extra API keys.** Create, revoke, or rotate them in `https://llm.$BASE_DOMAIN/ui` (stored in the SQLite volume under hybrid storage).
 - **Traefik dashboard.** Generate a new apr1 hash (`openssl passwd --apr1`) and replace the `dashboard-auth` label. In the Compose file write each `$` as `$$`.
 
 ## Not in this iteration
 
-- No Keycloak in this stack. Open WebUI can use an external Keycloak via commented vars in [`openwebui.env.example`](openwebui.env.example). LiteLLM still has commented OIDC placeholders in [`litellm/config.yaml`](litellm/config.yaml). The Postgres init script has a commented `keycloak` database.
-- No vLLM. [`litellm/config.yaml`](litellm/config.yaml) has a commented `vllm/*` model block for a later service.
-- No usage guardrails beyond LiteLLM's default per-key accounting. `max_budget`, `rpm_limit`, and `tpm_limit` are left unset; tighten them on each virtual key in the LiteLLM admin UI.
+- No Keycloak in this stack. Open WebUI can use an external Keycloak via commented vars in [`openwebui.env.example`](openwebui.env.example). Agentgateway UI uses PoC basic auth only (no OIDC yet). The Postgres init script has a commented `keycloak` database.
+- No vLLM. [`agentgateway/config.yaml`](agentgateway/config.yaml) has a commented `vllm/*` model block for a later service.
+- No usage guardrails beyond agentgateway’s per-key auth. Budgets and rate limits are left unset; tighten them later in the UI or in config.
+- Catalog sync is eventual (default every 30s after a model pull), not an on-request probe of Ollama.
 - No firewall rules for SSH or other host ports.
