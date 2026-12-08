@@ -131,7 +131,7 @@ Compose already sets SSO defaults on the Open WebUI service: `ENABLE_OAUTH_SIGNU
 
 - `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OPENID_PROVIDER_URL`
 
-#### Keycloak client and roles
+#### Keycloak client and roles (Open WebUI)
 
 1. Create a confidential OpenID Connect client (for example `llm-chat`).
 2. Set the valid redirect URI to `https://chat.$BASE_DOMAIN/oauth/oidc/callback` (same as Compose `OPENID_REDIRECT_URI`).
@@ -142,6 +142,30 @@ Compose already sets SSO defaults on the Open WebUI service: `ENABLE_OAUTH_SIGNU
    - Add to ID token: On
    - Add to userinfo: On
 5. In the client **Client scopes → Evaluate** screen, pick a test user and confirm **Generated ID token** and **Generated user info** include `realm_access.roles` with the expected role names. Recreate the Open WebUI container after changing `openwebui.env`, then sign out and SSO again.
+
+### Optional agentgateway UI SSO (external Keycloak)
+
+SSO is off until you uncomment the `oidc` and `authorization` policies in [`agentgateway/config.yaml`](agentgateway/config.yaml) and set the client vars in `agentgateway.env`. Basic Auth stays available as a fallback. The LLM API continues to use virtual keys (`apiKey`); only the UI is covered.
+
+Compose sets `AGENTGATEWAY_OIDC_REDIRECT_URI` to `https://llm.$BASE_DOMAIN/oauth/callback`. When enabling SSO:
+
+1. Uncomment the `oidc` and `authorization` blocks under `ui.policies` in [`agentgateway/config.yaml`](agentgateway/config.yaml).
+2. Set `basicAuth.mode` to `optional` in that file (SSO sessions have no Basic Auth header).
+3. Uncomment and fill in [`agentgateway.env.example`](agentgateway.env.example):
+   - `OIDC_COOKIE_SECRET` — `openssl rand -hex 32` (exactly 64 hex characters). Required whenever an `oidc` policy is present; rotating it invalidates existing UI SSO sessions.
+   - `AGENTGATEWAY_OIDC_ISSUER` — realm URL **without** `/.well-known/openid-configuration` (for example `https://auth.example.org/realms/llm`)
+   - `AGENTGATEWAY_OIDC_CLIENT_ID` / `AGENTGATEWAY_OIDC_CLIENT_SECRET`
+4. Recreate the `agentgateway` container so it picks up env and config.
+
+The authorization rule allows SSO users with realm role `chat-user` or `chat-admin`, or anyone who authenticates with Basic Auth. SSO users whose claim matches neither role are refused.
+
+#### Keycloak client and roles (agentgateway UI)
+
+1. Create a separate confidential OpenID Connect client (for example `llm-agentgateway`); the redirect URI differs from Open WebUI’s.
+2. Set the valid redirect URI to `https://llm.$BASE_DOMAIN/oauth/callback` (same as Compose `AGENTGATEWAY_OIDC_REDIRECT_URI`).
+3. Reuse the same realm roles (`chat-user`, `chat-admin`) and assign them to users.
+4. Agentgateway reads roles from the OIDC session JWT (ID token claims). Add the same **User Realm Role** mapper as for Open WebUI so `realm_access.roles` appears on the ID token (and userinfo).
+5. Confirm with **Client scopes → Evaluate**, then recreate agentgateway and sign in at `https://llm.$BASE_DOMAIN/ui`.
 
 ## systemd timer
 
@@ -168,12 +192,13 @@ journalctl --unit llm-gitops.service
 - **Open WebUI.** Change passwords in the admin UI for existing users. `WEBUI_ADMIN_PASSWORD` / `RESEARCHER_PASSWORD` / `USER_PASSWORD` in `.env` apply only on first boot (empty user table / bootstrap create). Rotate `WEBUI_SECRET_KEY` in `openwebui.env`; existing sessions stop working.
 - **agentgateway Open WebUI key.** Set a new `AGENTGATEWAY_OPENWEBUI_KEY` in `.env` and recreate the `agentgateway` and `openwebui` containers so both pick up the value.
 - **agentgateway UI Basic Auth.** Set `AGENTGATEWAY_UI_USER` / `AGENTGATEWAY_UI_PASSWORD` in `.env`, then recreate `agentgateway-init` and `agentgateway` so init rewrites `/data/htpasswd`. Agentgateway watches that file and reloads Basic Auth without needing a config.yaml edit.
+- **agentgateway UI OIDC cookie secret.** Rotate `OIDC_COOKIE_SECRET` in `agentgateway.env` and recreate `agentgateway`; existing SSO sessions stop working.
 - **Extra API keys.** Create, revoke, or rotate them in `https://llm.$BASE_DOMAIN/ui` (stored in the SQLite volume under hybrid storage).
 - **Traefik dashboard.** Generate a new apr1 hash (`openssl passwd --apr1`) and replace the `dashboard-auth` label. In the Compose file write each `$` as `$$`.
 
 ## Not in this iteration
 
-- No Keycloak in this stack. Open WebUI can use an external Keycloak via commented vars in [`openwebui.env.example`](openwebui.env.example). Agentgateway UI uses PoC basic auth only (no OIDC yet). The Postgres init script has a commented `keycloak` database.
+- No Keycloak in this stack. Open WebUI and the agentgateway UI can use an external Keycloak via commented vars in [`openwebui.env.example`](openwebui.env.example) / [`agentgateway.env.example`](agentgateway.env.example) and the commented `oidc` block in [`agentgateway/config.yaml`](agentgateway/config.yaml). The Postgres init script has a commented `keycloak` database.
 - No vLLM. [`agentgateway/config.yaml`](agentgateway/config.yaml) has a commented `vllm/*` model block for a later service.
 - No usage guardrails beyond agentgateway’s per-key auth. Budgets and rate limits are left unset; tighten them later in the UI or in config.
 - Catalog sync is eventual (default every 30s after a model pull), not an on-request probe of Ollama.
