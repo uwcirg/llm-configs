@@ -73,8 +73,12 @@ services:
     image: cr.agentgateway.dev/agentgateway:${AGENTGATEWAY_DOCKER_IMAGE_TAG:-v1.8.1}
     restart: unless-stopped
     command: ["-f", "/config.yaml"]
+    env_file:
+      - ./agentgateway.env
     environment:
       AGENTGATEWAY_OPENWEBUI_KEY: ${AGENTGATEWAY_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
+      # Optional OIDC redirect (used when ui.policies.oidc is uncommented).
+      AGENTGATEWAY_OIDC_REDIRECT_URI: https://llm.${BASE_DOMAIN}/oauth/callback
     expose:
       - 4000
       - 15021

@@ -22,11 +22,26 @@ ui:
     # PoC only — replace before production. Credentials come from
     # AGENTGATEWAY_UI_USER / AGENTGATEWAY_UI_PASSWORD; agentgateway-init writes
     # /data/htpasswd on each start. Agentgateway watches the file for reloads.
+    # When enabling OIDC below, set mode to optional so SSO sessions work
+    # without a Basic Auth header.
     basicAuth:
       mode: strict
       realm: agentgateway
       htpasswd:
         file: /data/htpasswd
+    # Optional OIDC (external Keycloak). Uncomment oidc + authorization, set
+    # basicAuth.mode to optional, and fill agentgateway.env (see README).
+    # Requires OIDC_COOKIE_SECRET (64 hex chars). LLM apiKey auth is unchanged.
+    # oidc:
+    #   issuer: $AGENTGATEWAY_OIDC_ISSUER
+    #   clientId: $AGENTGATEWAY_OIDC_CLIENT_ID
+    #   clientSecret: $AGENTGATEWAY_OIDC_CLIENT_SECRET
+    #   redirectURI: $AGENTGATEWAY_OIDC_REDIRECT_URI
+    #   scopes: [profile, email]
+    #   credentials: permissive
+    # authorization:
+    #   rules:
+    #   - allow: '("chat-user" in jwt.realm_access.roles || "chat-admin" in jwt.realm_access.roles) || has(basicAuth.username)'
 
 llm:
   gateways: default
