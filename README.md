@@ -157,13 +157,13 @@ Compose sets `AGENTGATEWAY_OIDC_REDIRECT_URI` to `https://llm.$BASE_DOMAIN/oauth
    - `AGENTGATEWAY_OIDC_CLIENT_ID` / `AGENTGATEWAY_OIDC_CLIENT_SECRET`
 4. Recreate the `agentgateway` container so it picks up env and config.
 
-The authorization rule allows SSO users with realm role `chat-user` or `chat-admin`, or anyone who authenticates with Basic Auth. SSO users whose claim matches neither role are refused.
+The authorization rule allows SSO users with realm role `llm-admin`, or anyone who authenticates with Basic Auth. SSO users without `llm-admin` are refused.
 
 #### Keycloak client and roles (agentgateway UI)
 
 1. Create a separate confidential OpenID Connect client (for example `llm-agentgateway`); the redirect URI differs from Open WebUI’s.
 2. Set the valid redirect URI to `https://llm.$BASE_DOMAIN/oauth/callback` (same as Compose `AGENTGATEWAY_OIDC_REDIRECT_URI`).
-3. Reuse the same realm roles (`chat-user`, `chat-admin`) and assign them to users.
+3. Create realm role `llm-admin` and assign it to users who may access the agentgateway UI (separate from Open WebUI’s `chat-user` / `chat-admin`).
 4. Agentgateway reads roles from the OIDC session JWT (ID token claims). Add the same **User Realm Role** mapper as for Open WebUI so `realm_access.roles` appears on the ID token (and userinfo).
 5. Confirm with **Client scopes → Evaluate**, then recreate agentgateway and sign in at `https://llm.$BASE_DOMAIN/ui`.
 
