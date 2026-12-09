@@ -77,7 +77,7 @@ services:
       - ./agentgateway.env
     environment:
       AGENTGATEWAY_OPENWEBUI_KEY: ${AGENTGATEWAY_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
-      # Optional OIDC redirect (used when ui.policies.oidc is uncommented).
+      # OIDC redirect for ui.policies.oidc (required SSO).
       AGENTGATEWAY_OIDC_REDIRECT_URI: https://llm.${BASE_DOMAIN}/oauth/callback
     expose:
       - 4000
