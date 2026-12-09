@@ -41,7 +41,7 @@ ui:
     #   credentials: permissive
     # authorization:
     #   rules:
-    #   - allow: '("chat-user" in jwt.realm_access.roles || "chat-admin" in jwt.realm_access.roles) || has(basicAuth.username)'
+    #   - allow: '"llm-admin" in jwt.realm_access.roles || has(basicAuth.username)'
 
 llm:
   gateways: default
