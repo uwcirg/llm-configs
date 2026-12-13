@@ -4,3 +4,4 @@
 -- CREATE DATABASE keycloak;
 
 CREATE DATABASE openwebui;
+CREATE DATABASE agentgateway;

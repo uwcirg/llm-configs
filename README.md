@@ -16,7 +16,7 @@ flowchart LR
   CatalogSync --> CatalogFile[ollama-catalog.json]
   CatalogFile --> Agentgateway
   OpenWebUI --> Postgres
-  Agentgateway --> Sqlite[(SQLite)]
+  Agentgateway --> Postgres
 ```
 
 Ollama and Postgres publish no host ports. Only Traefik listens on 80 and 443.
@@ -32,7 +32,7 @@ This checkout favors a working default over hardening:
 - Agentgateway UI Basic Auth defaults to `admin` / `admin` (`AGENTGATEWAY_UI_USER` / `AGENTGATEWAY_UI_PASSWORD` in `.env`; hashed into `/data/htpasswd` by `agentgateway-init`).
 - Open WebUI chat uses a dedicated agentgateway virtual key (`AGENTGATEWAY_OPENWEBUI_KEY`). Compose defaults it and injects it into both agentgateway and Open WebUI. Direct API callers create their own keys in the agentgateway UI.
 - Open WebUI admin password defaults to `admin` (`WEBUI_ADMIN_PASSWORD` in `.env`). Other users sign in with SSO.
-- Extra virtual keys created in the agentgateway UI live in the `agentgateway-data` SQLite volume (hybrid storage), not in git.
+- Extra virtual keys created in the agentgateway UI live in the `agentgateway` Postgres database (hybrid storage), not in git.
 - Nothing here restricts SSH or other host ports.
 
 ## What you must set
@@ -61,7 +61,7 @@ Optional overrides:
 - Open WebUI secret and optional OIDC/SSO → [`openwebui.env.example`](openwebui.env.example)
 - `ACME_EMAIL`, `AGENTGATEWAY_OPENWEBUI_KEY`, `AGENTGATEWAY_UI_USER` / `AGENTGATEWAY_UI_PASSWORD`, Open WebUI passwords → comments in [`.env.example`](.env.example)
 
-Open WebUI’s `DATABASE_URL` is built in Compose from `POSTGRES_USER` / `POSTGRES_PASSWORD`, so it stays aligned with the Postgres service. Override `AGENTGATEWAY_OPENWEBUI_KEY` in `.env` if you do not want the Compose default; the same value is declared in agentgateway’s `apiKey` policy and passed to Open WebUI as `OPENAI_API_KEY`.
+Open WebUI’s `DATABASE_URL` and agentgateway’s `AGENTGATEWAY_DATABASE_URL` are built in Compose from `POSTGRES_USER` / `POSTGRES_PASSWORD`, so both stay aligned with the Postgres service. Override `AGENTGATEWAY_OPENWEBUI_KEY` in `.env` if you do not want the Compose default; the same value is declared in agentgateway’s `apiKey` policy and passed to Open WebUI as `OPENAI_API_KEY`.
 
 ### DNS
 
@@ -91,9 +91,9 @@ Clone this repo to `/opt/llm-configs` (the systemd unit uses that path). Copy th
 docker compose up --detach
 ```
 
-Postgres creates database `openwebui` from [`postgres/init/01-databases.sql`](postgres/init/01-databases.sql) the first time the data volume is empty. A `keycloak` database is left commented for later. Init does not run again on an existing volume.
+Postgres creates databases `openwebui` and `agentgateway` from [`postgres/init/01-databases.sql`](postgres/init/01-databases.sql) the first time the data volume is empty. A `keycloak` database is left commented for later. Init does not run again on an existing volume; add a missing database with `docker compose exec postgres psql -U postgres -c 'CREATE DATABASE agentgateway;'`.
 
-No Ollama models are pulled for you. Model weights persist in the named volume `ollama-models`. Agentgateway analytics, logs, and UI-created virtual keys persist in `agentgateway-data` (SQLite). The catalog-sync job writes into `agentgateway-catalog`. See [Pulling a model](#pulling-a-model).
+No Ollama models are pulled for you. Model weights persist in the named volume `ollama-models`. Agentgateway analytics, logs, and UI-created virtual keys persist in the `agentgateway` Postgres database. The `agentgateway-data` volume still holds `/data/htpasswd` for UI Basic Auth. The catalog-sync job writes into `agentgateway-catalog`. See [Pulling a model](#pulling-a-model).
 
 Ollama tuning defaults live in [`ollama.env.example`](ollama.env.example) (`OLLAMA_MAX_LOADED_MODELS`, `OLLAMA_NUM_PARALLEL`, `OLLAMA_MAX_QUEUE`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_FLASH_ATTENTION`).
 
@@ -206,12 +206,12 @@ journalctl --unit llm-gitops.service
 
 ## Rotating the PoC passwords
 
-- **Postgres.** Change `POSTGRES_PASSWORD` in Compose (or set it in the project `.env`). App `DATABASE_URL`s pick up the new value automatically. The init SQL does not contain the password. Changing the variable does not alter a database that already exists. On a live volume, `ALTER USER postgres WITH PASSWORD '…'` inside the container, then recreate the app containers. To start over, remove the `postgres-data` volume (that deletes chat history).
+- **Postgres.** Change `POSTGRES_PASSWORD` in Compose (or set it in the project `.env`). App `DATABASE_URL` / `AGENTGATEWAY_DATABASE_URL` values pick up the new value automatically. The init SQL does not contain the password. Changing the variable does not alter a database that already exists. On a live volume, `ALTER USER postgres WITH PASSWORD '…'` inside the container, then recreate the app containers. To start over, remove the `postgres-data` volume (that deletes Open WebUI chat history and agentgateway analytics/keys).
 - **Open WebUI.** Change the admin password in the admin UI. `WEBUI_ADMIN_PASSWORD` in `.env` applies only on first boot (empty user table). Rotate `WEBUI_SECRET_KEY` in `openwebui.env`; existing sessions stop working.
 - **agentgateway Open WebUI key.** Set a new `AGENTGATEWAY_OPENWEBUI_KEY` in `.env` and recreate the `agentgateway` and `openwebui` containers so both pick up the value.
 - **agentgateway UI Basic Auth.** Set `AGENTGATEWAY_UI_USER` / `AGENTGATEWAY_UI_PASSWORD` in `.env`, then recreate `agentgateway-init` and `agentgateway` so init rewrites `/data/htpasswd`. Agentgateway watches that file and reloads Basic Auth without needing a config.yaml edit.
 - **agentgateway UI OIDC cookie secret.** Rotate `OIDC_COOKIE_SECRET` in `agentgateway.env` and recreate `agentgateway`; existing SSO sessions stop working.
-- **Extra API keys.** Create, revoke, or rotate them in `https://llm.$BASE_DOMAIN/ui` (stored in the SQLite volume under hybrid storage).
+- **Extra API keys.** Create, revoke, or rotate them in `https://llm.$BASE_DOMAIN/ui` (stored in the `agentgateway` Postgres database under hybrid storage).
 - **Traefik dashboard.** Generate a new apr1 hash (`openssl passwd --apr1`) and replace the `dashboard-auth` label. In the Compose file write each `$` as `$$`.
 
 ## Not in this iteration

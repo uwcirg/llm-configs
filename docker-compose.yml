@@ -77,6 +77,9 @@ services:
       - ./agentgateway.env
     environment:
       AGENTGATEWAY_OPENWEBUI_KEY: ${AGENTGATEWAY_OPENWEBUI_KEY:-sk-openwebui-key-change-me}
+      # Hybrid storage / analytics DB (config.database.url). Same Postgres
+      # credentials as Open WebUI; database created in postgres/init.
+      AGENTGATEWAY_DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-p9Kx2mQ7vL4nR8wT}@postgres:5432/agentgateway
       # OIDC redirect for ui.policies.oidc (required SSO).
       AGENTGATEWAY_OIDC_REDIRECT_URI: https://llm.${BASE_DOMAIN}/oauth/callback
     expose:
@@ -93,6 +96,8 @@ services:
       - traefik.http.routers.llm.tls.certresolver=letsencrypt
       - traefik.http.services.llm.loadbalancer.server.port=4000
     depends_on:
+      postgres:
+        condition: service_healthy
       ollama:
         condition: service_healthy
       agentgateway-init:

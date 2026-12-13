@@ -8,7 +8,7 @@ config:
   storage:
     mode: hybrid
   database:
-    url: sqlite:///data/data.db
+    url: $AGENTGATEWAY_DATABASE_URL
   modelCatalog:
     - file: /catalog/ollama-catalog.json
 
@@ -50,7 +50,7 @@ llm:
       keys:
         # Dedicated key for the Open WebUI service. Value from Compose env
         # AGENTGATEWAY_OPENWEBUI_KEY (project .env). Extra keys for direct API
-        # callers are created in the UI and stored in the SQLite volume.
+        # callers are created in the UI and stored in the agentgateway Postgres DB.
         - key: $AGENTGATEWAY_OPENWEBUI_KEY
           metadata:
             user: openwebui
