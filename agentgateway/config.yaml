@@ -12,6 +12,12 @@ config:
   modelCatalog:
     - file: /catalog/ollama-catalog.json
 
+frontendPolicies:
+  accessLog:
+    database:
+      # Include prompts and completions in DB request logs (UI Logs page).
+      llm: full
+
 gateways:
   default:
     port: 4000

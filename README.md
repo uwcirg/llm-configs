@@ -33,6 +33,7 @@ This checkout favors a working default over hardening:
 - Open WebUI chat uses a dedicated agentgateway virtual key (`AGENTGATEWAY_OPENWEBUI_KEY`). Compose defaults it and injects it into both agentgateway and Open WebUI. Direct API callers create their own keys in the agentgateway UI.
 - Open WebUI admin password defaults to `admin` (`WEBUI_ADMIN_PASSWORD` in `.env`). Other users sign in with SSO.
 - Extra virtual keys created in the agentgateway UI live in the `agentgateway` Postgres database (hybrid storage), not in git.
+- Agentgateway request logs store full prompts and completions (`frontendPolicies.accessLog.database.llm: full`) in the `agentgateway` Postgres database. PoC only — treat as sensitive.
 - Nothing here restricts SSH or other host ports.
 
 ## What you must set
@@ -93,7 +94,7 @@ docker compose up --detach
 
 Postgres creates databases `openwebui` and `agentgateway` from [`postgres/init/01-databases.sql`](postgres/init/01-databases.sql) the first time the data volume is empty. A `keycloak` database is left commented for later. Init does not run again on an existing volume; add a missing database with `docker compose exec postgres psql -U postgres -c 'CREATE DATABASE agentgateway;'`.
 
-No Ollama models are pulled for you. Model weights persist in the named volume `ollama-models`. Agentgateway analytics, logs, and UI-created virtual keys persist in the `agentgateway` Postgres database. The `agentgateway-data` volume still holds `/data/htpasswd` for UI Basic Auth. The catalog-sync job writes into `agentgateway-catalog`. See [Pulling a model](#pulling-a-model).
+No Ollama models are pulled for you. Model weights persist in the named volume `ollama-models`. Agentgateway analytics, logs (including prompt/completion payloads), and UI-created virtual keys persist in the `agentgateway` Postgres database. The `agentgateway-data` volume still holds `/data/htpasswd` for UI Basic Auth. The catalog-sync job writes into `agentgateway-catalog`. See [Pulling a model](#pulling-a-model).
 
 Ollama tuning defaults live in [`ollama.env.example`](ollama.env.example) (`OLLAMA_MAX_LOADED_MODELS`, `OLLAMA_NUM_PARALLEL`, `OLLAMA_MAX_QUEUE`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_FLASH_ATTENTION`).
 
