@@ -139,35 +139,69 @@ PoC credentials by service. Open WebUI signup is disabled.
 | agentgateway | `https://llm.$BASE_DOMAIN` API | Bearer (your virtual key) | — | Direct OpenAI-compatible REST; create keys in the UI |
 | Ollama | internal Docker network only | — | — | No public login. Model pull goes through Open WebUI admin; inference goes through agentgateway |
 
-The Open WebUI admin account is created only when its user table is empty. Other users sign in with SSO (see [Optional Open WebUI SSO](#optional-open-webui-sso-external-keycloak)). An existing `postgres-data` volume keeps the previous `admin@$BASE_DOMAIN` accounts until that volume is recreated.
+The Open WebUI admin account is created only when its user table is empty. Other users sign in with SSO (see [Optional Open WebUI SSO](#optional-open-webui-sso)). An existing `postgres-data` volume keeps the previous `admin@$BASE_DOMAIN` accounts until that volume is recreated.
 
 The Traefik dashboard is `https://traefik-dashboard.$BASE_DOMAIN` with Basic Auth `admin` / `admin`.
 
-### Optional Open WebUI SSO (external Keycloak)
+### SSO / Keycloak (external IdP)
 
-SSO is off until you set client credentials and the discovery URL in `openwebui.env`. Local password login stays available either way. Keycloak is not deployed in this stack.
+Keycloak is not deployed in this stack. Both Open WebUI and the agentgateway UI can authenticate against an existing realm. Create a **separate confidential OIDC client per service** (redirect URIs differ). Both apps read roles from the **ID token** and/or **userinfo**, not the access token.
 
-Compose already sets SSO defaults on the Open WebUI service: `ENABLE_OAUTH_SIGNUP`, `ENABLE_OAUTH_ROLE_MANAGEMENT`, `OAUTH_ROLES_CLAIM=realm_access.roles`, `OAUTH_ALLOWED_ROLES=chat-user`, `OAUTH_ADMIN_ROLES=chat-admin`, `OAUTH_PROVIDER_NAME=Keycloak`, `OAUTH_MERGE_ACCOUNTS_BY_EMAIL`, and `OPENID_REDIRECT_URI` (`https://chat.$BASE_DOMAIN/oauth/oidc/callback`). Users whose claim matches neither allowlist are refused; local password accounts are unaffected. Uncomment and fill in [`openwebui.env.example`](openwebui.env.example):
+#### Realm roles
 
-- `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OPENID_PROVIDER_URL`
+| Role | Used by |
+|------|---------|
+| `chat-user` | Open WebUI standard user (`OAUTH_ALLOWED_ROLES`) |
+| `chat-admin` | Open WebUI admin (`OAUTH_ADMIN_ROLES`) |
+| `llm-admin` | agentgateway UI SSO |
 
-#### Keycloak client and roles (Open WebUI)
+Create the roles in the realm and assign them to users as needed.
 
-1. Create a confidential OpenID Connect client (for example `llm-chat`).
-2. Set the valid redirect URI to `https://chat.$BASE_DOMAIN/oauth/oidc/callback` (same as Compose `OPENID_REDIRECT_URI`).
-3. Create realm roles that match the allowlists (for example `chat-user`, `chat-admin`) and assign them to users.
-4. Open WebUI reads roles from the **ID token** and **userinfo**, not the access token. Keycloak often puts realm roles only on the access token by default. Add a **User Realm Role** protocol mapper on the client (or its dedicated client scope) with:
-   - Token Claim Name: `realm_access.roles` (matches Compose `OAUTH_ROLES_CLAIM`)
+#### OIDC client
+
+For each service, create a confidential OpenID Connect client and set its valid redirect URI:
+
+| Service | Example client ID | Redirect URI |
+|---------|-------------------|--------------|
+| Open WebUI | `llm-chat` | `https://chat.$BASE_DOMAIN/oauth/oidc/callback` |
+| agentgateway UI | `agentgateway` | `https://llm.$BASE_DOMAIN/oauth/callback` |
+
+#### User Realm Role mapper
+
+Realm roles often appear only on the access token by default. Add a mapper so `realm_access.roles` is on the ID token (and userinfo):
+
+1. Open the client (for example `llm-chat` or `agentgateway`).
+2. **Client scopes** → open the dedicated scope (for example `llm-chat-dedicated` or `agentgateway-dedicated`).
+3. **Add mapper** → **By configuration** → **User Realm Role**.
+4. Fill in the mapper (Name as you like), then set:
+   - Token Claim Name: `realm_access.roles`
+   - Claim JSON Type: `String`
    - Multivalued: On
    - Add to ID token: On
    - Add to userinfo: On
-5. In the client **Client scopes → Evaluate** screen, pick a test user and confirm **Generated ID token** and **Generated user info** include `realm_access.roles` with the expected role names. Recreate the Open WebUI container after changing `openwebui.env`, then sign out and SSO again.
+   - Add to access token: Off
+5. Back on the client, open **Client scopes → Evaluate**, pick a test user, and confirm **Generated ID token** (and **Generated user info**) include `realm_access.roles` with the expected role names.
 
-### Agentgateway UI SSO (external Keycloak)
+Repeat for each client. Sign out and SSO again after changing mappers so a new ID token is issued.
+
+### Optional Open WebUI SSO
+
+SSO is off until you set client credentials and the discovery URL in `openwebui.env`. Local password login stays available either way.
+
+Set up the Keycloak client, roles, and mapper as in [SSO / Keycloak](#sso--keycloak-external-idp). Compose already sets SSO defaults: `ENABLE_OAUTH_SIGNUP`, `ENABLE_OAUTH_ROLE_MANAGEMENT`, `OAUTH_ROLES_CLAIM=realm_access.roles`, `OAUTH_ALLOWED_ROLES=chat-user`, `OAUTH_ADMIN_ROLES=chat-admin`, `OAUTH_PROVIDER_NAME=Keycloak`, `OAUTH_MERGE_ACCOUNTS_BY_EMAIL`, and `OPENID_REDIRECT_URI` (`https://chat.$BASE_DOMAIN/oauth/oidc/callback`). Users whose claim matches neither allowlist are refused; local password accounts are unaffected.
+
+Uncomment and fill in [`openwebui.env.example`](openwebui.env.example):
+
+- `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET`
+- `OPENID_PROVIDER_URL` — realm discovery URL, including `/.well-known/openid-configuration`
+
+Recreate the Open WebUI container after changing `openwebui.env`, then sign out and SSO again.
+
+### Agentgateway UI SSO
 
 OIDC is on by default for the agentgateway UI. Basic Auth stays available as a fallback. The LLM API continues to use virtual keys (`apiKey`); only the UI is covered.
 
-Agentgateway will not start until `agentgateway.env` has a valid cookie secret and Keycloak client settings, and the issuer’s discovery URL is reachable from the container. Compose sets `AGENTGATEWAY_OIDC_REDIRECT_URI` to `https://llm.$BASE_DOMAIN/oauth/callback`.
+Set up the Keycloak client, `llm-admin` role, and mapper as in [SSO / Keycloak](#sso--keycloak-external-idp). Agentgateway will not start until `agentgateway.env` has a valid cookie secret and Keycloak client settings, and the issuer's discovery URL is reachable from the container. Compose sets `AGENTGATEWAY_OIDC_REDIRECT_URI` to `https://llm.$BASE_DOMAIN/oauth/callback`.
 
 Required in [`agentgateway.env.example`](agentgateway.env.example) (copied to `agentgateway.env`):
 
@@ -175,15 +209,7 @@ Required in [`agentgateway.env.example`](agentgateway.env.example) (copied to `a
 - `AGENTGATEWAY_OIDC_ISSUER` — realm URL **without** `/.well-known/openid-configuration` (for example `https://auth.example.org/realms/llm`)
 - `AGENTGATEWAY_OIDC_CLIENT_ID` / `AGENTGATEWAY_OIDC_CLIENT_SECRET`
 
-The authorization rule allows SSO users with realm role `llm-admin`, or anyone who authenticates with Basic Auth. SSO users without `llm-admin` are refused.
-
-#### Keycloak client and roles (agentgateway UI)
-
-1. Create a separate confidential OpenID Connect client (for example `llm-agentgateway`); the redirect URI differs from Open WebUI’s.
-2. Set the valid redirect URI to `https://llm.$BASE_DOMAIN/oauth/callback` (same as Compose `AGENTGATEWAY_OIDC_REDIRECT_URI`).
-3. Create realm role `llm-admin` and assign it to users who may access the agentgateway UI (separate from Open WebUI’s `chat-user` / `chat-admin`).
-4. Agentgateway reads roles from the OIDC session JWT (ID token claims). Add the same **User Realm Role** mapper as for Open WebUI so `realm_access.roles` appears on the ID token (and userinfo).
-5. Confirm with **Client scopes → Evaluate**, then recreate agentgateway and sign in at `https://llm.$BASE_DOMAIN/ui`.
+The authorization rule allows SSO users with realm role `llm-admin`, or anyone who authenticates with Basic Auth. SSO users without `llm-admin` are refused. Recreate agentgateway after changing env, sign out fully, and sign in again at `https://llm.$BASE_DOMAIN/ui`.
 
 ## systemd timer
 
