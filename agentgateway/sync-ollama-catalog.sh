@@ -13,9 +13,20 @@ SYNC_INTERVAL_SEC="${SYNC_INTERVAL_SEC:-30}"
 LAST_FINGERPRINT=""
 
 fetch_names() {
-  # One model name per line, sorted. sed is enough for Ollama's flat JSON tags.
-  curl --fail --silent --show-error "${OLLAMA_URL}/api/tags" \
-    | sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+  # One model name per line, sorted. Returns non-zero if the fetch fails or the
+  # response does not look like /api/tags, so a transient Ollama outage never
+  # overwrites the catalog with an empty model list.
+  #
+  # Ollama returns compact single-line JSON, so extract every "name" match with
+  # grep -o rather than a line-oriented sed (which would only keep the last).
+  body=$(curl --fail --silent --show-error "${OLLAMA_URL}/api/tags") || return 1
+  case "$body" in
+    *'"models"'*) ;;
+    *) echo "warning: unexpected /api/tags response" >&2; return 1 ;;
+  esac
+  printf '%s\n' "$body" \
+    | grep -o '"name"[[:space:]]*:[[:space:]]*"[^"]*"' \
+    | sed 's/.*"\([^"]*\)"$/\1/' \
     | sort -u
 }
 
