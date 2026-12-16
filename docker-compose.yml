@@ -151,27 +151,6 @@ services:
     networks:
       - llm_net
 
-  openwebui-bootstrap:
-    image: curlimages/curl:${OPENWEBUI_BOOTSTRAP_DOCKER_IMAGE_TAG:-8.11.1}
-    restart: "no"
-    entrypoint: ["/bin/sh", "/bootstrap.sh"]
-    environment:
-      WEBUI_ADMIN_EMAIL: admin@localhost
-      WEBUI_ADMIN_PASSWORD: ${WEBUI_ADMIN_PASSWORD:-admin}
-      RESEARCHER_EMAIL: researcher@localhost
-      RESEARCHER_PASSWORD: ${RESEARCHER_PASSWORD:-researcher}
-      RESEARCHER_NAME: researcher
-      USER_EMAIL: user@localhost
-      USER_PASSWORD: ${USER_PASSWORD:-user}
-      USER_NAME: user
-    volumes:
-      - ./openwebui/bootstrap-users.sh:/bootstrap.sh:ro
-    depends_on:
-      openwebui:
-        condition: service_healthy
-    networks:
-      - llm_net
-
   traefik:
     image: traefik:${TRAEFIK_DOCKER_IMAGE_TAG:-v3.6.25}
     restart: unless-stopped
