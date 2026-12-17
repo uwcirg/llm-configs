@@ -28,7 +28,7 @@ This checkout favors a working default over hardening:
 - Traefik dashboard Basic Auth is `admin` / `admin`.
 - LiteLLM UI user is `admin`. The password is `LITELLM_MASTER_KEY` from `litellm.env`.
 - Open WebUI chat uses a dedicated LiteLLM virtual key (`LITELLM_OPENWEBUI_KEY`). Compose defaults it and `litellm-bootstrap` creates it in LiteLLM on first boot. Direct API callers still create their own keys in the LiteLLM admin UI.
-- Open WebUI passwords default to `admin`, `researcher`, and `user` (`WEBUI_ADMIN_PASSWORD`, `RESEARCHER_PASSWORD`, `USER_PASSWORD` in `.env`).
+- Open WebUI admin password defaults to `admin` (`WEBUI_ADMIN_PASSWORD` in `.env`). Other users sign in with SSO.
 - Do not change `LITELLM_SALT_KEY` after the database exists; stored secrets cannot be decrypted with a new salt.
 - Nothing here restricts SSH or other host ports.
 
@@ -54,7 +54,7 @@ Optional overrides:
 
 - Ollama tuning → [`ollama.env.example`](ollama.env.example)
 - LiteLLM master/salt keys → [`litellm.env.example`](litellm.env.example)
-- Open WebUI secret → [`openwebui.env.example`](openwebui.env.example)
+- Open WebUI secret and optional OIDC/SSO → [`openwebui.env.example`](openwebui.env.example)
 - `ACME_EMAIL`, `LITELLM_OPENWEBUI_KEY`, Open WebUI passwords → comments in [`.env.example`](.env.example)
 
 App `DATABASE_URL`s are built in Compose from `POSTGRES_USER` / `POSTGRES_PASSWORD`, so they stay aligned with the Postgres service. Override `LITELLM_OPENWEBUI_KEY` in `.env` if you do not want the Compose default; `litellm-bootstrap` creates that exact key (alias `openwebui`) before Open WebUI starts.
@@ -128,18 +128,36 @@ PoC credentials by service. Open WebUI signup is disabled.
 | Service | Where | Login / key | Password / secret | Purpose |
 |---------|-------|-------------|-------------------|---------|
 | Open WebUI | `https://chat.$BASE_DOMAIN` | `admin@localhost` | `WEBUI_ADMIN_PASSWORD` (default `admin`) | Chat UI admin (users, model pull) |
-| Open WebUI | same | `researcher@localhost` | `RESEARCHER_PASSWORD` (default `researcher`) | Chat UI standard user |
-| Open WebUI | same | `user@localhost` | `USER_PASSWORD` (default `user`) | Second chat UI user |
 | LiteLLM | `https://llm.$BASE_DOMAIN/ui` | `admin` | `LITELLM_MASTER_KEY` | Management UI (create keys, spend) |
 | LiteLLM | Open WebUI → LiteLLM | Bearer `LITELLM_OPENWEBUI_KEY` | — | Virtual key for Open WebUI chat; created by `litellm-bootstrap` |
 | LiteLLM | `https://llm.$BASE_DOMAIN` API | Bearer (your virtual key) | — | Direct OpenAI-compatible REST; create keys in the LiteLLM UI |
 | Ollama | internal Docker network only | — | — | No public login. Model pull goes through Open WebUI admin; inference goes through LiteLLM |
 
-Open WebUI accounts are created only when its user table is empty. An existing `postgres-data` volume keeps the previous `admin@$BASE_DOMAIN` accounts until that volume is recreated.
+The Open WebUI admin account is created only when its user table is empty. Other users sign in with SSO (see [Optional Open WebUI SSO](#optional-open-webui-sso-external-keycloak)). An existing `postgres-data` volume keeps the previous `admin@$BASE_DOMAIN` accounts until that volume is recreated.
 
 `litellm-bootstrap` creates the Open WebUI virtual key from `LITELLM_OPENWEBUI_KEY` after LiteLLM is healthy (models: `all-proxy-models`). Open WebUI waits for that job to finish.
 
 The Traefik dashboard is `https://traefik-dashboard.$BASE_DOMAIN` with Basic Auth `admin` / `admin`.
+
+### Optional Open WebUI SSO (external Keycloak)
+
+SSO is off until you set client credentials and the discovery URL in `openwebui.env`. Local password login stays available either way. Keycloak is not deployed in this stack.
+
+Compose already sets SSO defaults on the Open WebUI service: `ENABLE_OAUTH_SIGNUP`, `ENABLE_OAUTH_ROLE_MANAGEMENT`, `OAUTH_ROLES_CLAIM=realm_access.roles`, `OAUTH_ALLOWED_ROLES=chat-user`, `OAUTH_ADMIN_ROLES=chat-admin`, `OAUTH_PROVIDER_NAME=Keycloak`, `OAUTH_MERGE_ACCOUNTS_BY_EMAIL`, and `OPENID_REDIRECT_URI` (`https://chat.$BASE_DOMAIN/oauth/oidc/callback`). Users whose claim matches neither allowlist are refused; local password accounts are unaffected. Uncomment and fill in [`openwebui.env.example`](openwebui.env.example):
+
+- `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OPENID_PROVIDER_URL`
+
+#### Keycloak client and roles
+
+1. Create a confidential OpenID Connect client (for example `llm-chat`).
+2. Set the valid redirect URI to `https://chat.$BASE_DOMAIN/oauth/oidc/callback` (same as Compose `OPENID_REDIRECT_URI`).
+3. Create realm roles that match the allowlists (for example `chat-user`, `chat-admin`) and assign them to users.
+4. Open WebUI reads roles from the **ID token** and **userinfo**, not the access token. Keycloak often puts realm roles only on the access token by default. Add a **User Realm Role** protocol mapper on the client (or its dedicated client scope) with:
+   - Token Claim Name: `realm_access.roles` (matches Compose `OAUTH_ROLES_CLAIM`)
+   - Multivalued: On
+   - Add to ID token: On
+   - Add to userinfo: On
+5. In the client **Client scopes → Evaluate** screen, pick a test user and confirm **Generated ID token** and **Generated user info** include `realm_access.roles` with the expected role names. Recreate the Open WebUI container after changing `openwebui.env`, then sign out and SSO again.
 
 ## systemd timer
 
@@ -163,13 +181,13 @@ journalctl --unit llm-gitops.service
 ## Rotating the PoC passwords
 
 - **Postgres.** Change `POSTGRES_PASSWORD` in Compose (or set it in the project `.env`). App `DATABASE_URL`s pick up the new value automatically. The init SQL does not contain the password. Changing the variable does not alter a database that already exists. On a live volume, `ALTER USER postgres WITH PASSWORD '…'` inside the container, then recreate the app containers. To start over, remove the `postgres-data` volume (that deletes chat history and LiteLLM keys).
-- **Open WebUI.** Change passwords in the admin UI for existing users. `WEBUI_ADMIN_PASSWORD` / `RESEARCHER_PASSWORD` / `USER_PASSWORD` in `.env` apply only on first boot (empty user table / bootstrap create). Rotate `WEBUI_SECRET_KEY` in `openwebui.env`; existing sessions stop working.
+- **Open WebUI.** Change the admin password in the admin UI. `WEBUI_ADMIN_PASSWORD` in `.env` applies only on first boot (empty user table). Rotate `WEBUI_SECRET_KEY` in `openwebui.env`; existing sessions stop working.
 - **LiteLLM master key.** Change `LITELLM_MASTER_KEY` in `litellm.env` and recreate the LiteLLM container. Leave `LITELLM_SALT_KEY` alone once the database exists. Rotate Open WebUI’s key by setting a new `LITELLM_OPENWEBUI_KEY` in `.env`, deleting the old `openwebui` key in the LiteLLM UI if needed, then recreating `litellm-bootstrap` and Open WebUI.
 - **Traefik dashboard.** Generate a new apr1 hash (`openssl passwd --apr1`) and replace the `dashboard-auth` label. In the Compose file write each `$` as `$$`.
 
 ## Not in this iteration
 
-- No OIDC or Keycloak yet. Commented placeholders are on the Open WebUI service and in [`litellm/config.yaml`](litellm/config.yaml). The Postgres init script has a commented `keycloak` database.
+- No Keycloak in this stack. Open WebUI can use an external Keycloak via commented vars in [`openwebui.env.example`](openwebui.env.example). LiteLLM still has commented OIDC placeholders in [`litellm/config.yaml`](litellm/config.yaml). The Postgres init script has a commented `keycloak` database.
 - No vLLM. [`litellm/config.yaml`](litellm/config.yaml) has a commented `vllm/*` model block for a later service.
 - No usage guardrails beyond LiteLLM's default per-key accounting. `max_budget`, `rpm_limit`, and `tpm_limit` are left unset; tighten them on each virtual key in the LiteLLM admin UI.
 - No firewall rules for SSH or other host ports.
